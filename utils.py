@@ -13,9 +13,9 @@ def generate_otp():
 #000042
 
 def otp_hash(user_id,code):
-    secret = os.getenv("OTP_SECRET")
+    secret = os.getenv("SECRET_KEY")
     if not secret:
-        raise RuntimeError("Set OTP_SECRET in .env")
+        raise RuntimeError("Set SECRET_KEY in .env")
     message = f"{user_id}:{code}".encode("utf-8")
     return hmac.new(secret.encode("utf-8"),message,
                     "sha256").hexdigest()

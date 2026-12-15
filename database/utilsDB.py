@@ -2,6 +2,11 @@ from database.connection import DatabaseConnection
 from hmac import compare_digest 
 #hmac module is to generate and verify keyed-hash
 #message authentication codes..
+#after adding checkoutkey column in orders table
+#ALTER TABLE ORDERS
+#ADD COLUMN CHECKOUT_KEY CHAR(64) NULL UNIQUE;
+from decimal import Decimal
+from mysql.connector import IntegrityError, errorcode
 
 class AuthQueries:
     @staticmethod
@@ -143,10 +148,126 @@ def get_product_categories():
             #Fetches unique alphabetical list of non-empty
             #product categories
             cursor.execute(
-                """SELECT DISTINCT TRIM(CATEGORY) AS category
-                FROM PRODUCTS
-                WHERE IS_ACTIVE = TRUE
-                AND TRIM(CATEGORY) <> ''
-                ORDER BY category"""
+                """SELECT NAME AS category
+                FROM CATEGORIES
+                ORDER BY NAME"""
             )
             return cursor.fetchall()
+        
+#Create functions for proceeding orders
+def create_pending_order(user_id,cart,checkout_key):
+    """Pending Orders"""
+    with DatabaseConnection() as connection:
+        connection.start_transaction()
+        try:
+            with connection.cursor(dictionary=True,
+                                   buffered=True)as cursor:
+                try:
+                    cursor.execute(
+                        """INSERT INTO ORDERS
+                        (USERID,STATUS,CHECKOUT_KEY)
+                        VALUES (%s,'PENDING',%s)""",
+                        (user_id,checkout_key),)
+                except IntegrityError as error:
+                    if error.errno != errorcode.ER_DUP_ENTRY:
+                        raise
+                    connection.rollback()
+                    cursor.execute(
+                        """SELECT ORDERID FROM ORDERS
+                        WHERE CHECKOUT_KEY = %s AND USERID = %s
+                        """,
+                        (checkout_key,user_id,)
+                    )
+                    existing_order = cursor.fetchone()
+                    if existing_order is None:
+                        raise
+                    return existing_order["ORDERID"]
+                order_id = cursor.lastrowid
+                for product_key,quantity in cart.items():
+                    product_id = int(product_key)
+                    cursor.execute(
+                        """SELECT PRODUCTNAME,SALEPRICE,
+                        QUANTITY FROM PRODUCTS WHERE
+                        PRODUCTID = %s AND IS_ACTIVE = TRUE
+                        """,(product_id,)
+                    )
+                    product = cursor.fetchone()
+                    if product is None or product['SALEPRICE'] is None:
+                        raise ValueError("A product in your cart is unavailable")
+                    if not 1 <= quantity <= (product["QUANTITY"] or 0):
+                        raise ValueError(
+                            f"Check the available stock for {product['PRODUCTNAME']}"
+                        )
+                    price = Decimal(str(product["SALEPRICE"])).quantize(
+                        Decimal("0.01")
+                    )
+                    if price <=0:
+                        raise ValueError(
+                            f"Check the price for {product['PRODUCTNAME']}"
+                        )
+                    cursor.execute(
+                        """INSERT INTO ORDER_DETAILS
+                        (ORDERID,PRODUCTID,QUANTITY,PRICE)
+                        VALUES(%s,%s,%s,%s)
+                        """,(order_id,product_id,quantity,price),
+                    )
+                connection.commit()
+                return order_id
+        except Exception:
+            connection.rollback()
+            raise
+#Get customer orders
+def get_customer_order(order_id,user_id):
+    with DatabaseConnection() as connection:
+        with connection.cursor(dictionary=True,
+                               buffered=True)as cursor:
+            cursor.execute(
+                """
+                SELECT o.ORDERID as id,o.STATUS AS status,
+                o.RAZORPAY_PAYMENT_ID AS payment_id,
+                SUM(d.SUBTOTAL) AS total
+                FROM ORDERS AS o
+                JOIN ORDER_DETAILS AS d ON d.ORDERID=o.ORDERID
+                WHERE o.ORDERID = %s AND o.USERID = %s
+                GROUP BY o.ORDERID,o.STATUS,o.RAZORPAY_PAYMENT_ID
+                """,(order_id,user_id),
+            )
+            return cursor.fetchone()
+
+def get_customer_orders(user_id):
+    with DatabaseConnection() as connection:
+        with connection.cursor(dictionary=True) as cursor:
+            cursor.execute(
+                """SELECT o.ORDERID as id,o.STATUS as status,
+                o.created_at as created_at,
+                o.razorpay_payment_id as payment_id,
+                COALESCE(o.payment_amount_paise / 100,
+                SUM(d.subtotal)) as total,
+                count(d.orderid) as item_count
+                from orders as o
+                left join order_details as d on d.orderid
+                =o.orderid where o.userid = %s
+                group by o.orderid,o.status,o.created_at,
+                o.razorpay_payment_id,o.payment_amount_paise
+                order by o.orderid desc""",
+                (user_id,),
+            )
+            return cursor.fetchall()
+#Invoice related
+def get_order_invoice_items(order_id,user_id):
+    with DatabaseConnection() as connection:
+        with connection.cursor(dictionary=True) as cursor:
+            cursor.execute(
+                """SELECT p.productname as name,d.quantity as 
+                quantity,d.price as price,d.subtotal as subtotal
+                from order_details as d
+                join products as p on p.productid = d.productid
+                join orders as o on o.orderid = d.orderid
+                where o.orderid = %s and o.userid = %s
+                and o.razorpay_payment_id is not null""",
+                (order_id,user_id),
+            )
+            return cursor.fetchall()
+
+
+                    

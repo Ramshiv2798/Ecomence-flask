@@ -261,7 +261,7 @@ def get_order_invoice_items(order_id,user_id):
                 """SELECT p.productname as name,d.quantity as 
                 quantity,d.price as price,d.subtotal as subtotal
                 from ORDER_DETAILS as d
-                join products as p on p.productid = d.productid
+                join PRODUCTS as p on p.productid = d.productid
                 join ORDERS as o on o.orderid = d.orderid
                 where o.orderid = %s and o.userid = %s
                 and o.razorpay_payment_id is not null""",

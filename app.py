@@ -446,6 +446,7 @@ def order_invoice(order_id):
     return render_template("user/invoice.html",
                            order=order,
                            items=items)
+
 @app.route("/logout")
 def logout():
     session.clear()

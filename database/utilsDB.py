@@ -244,7 +244,7 @@ def get_customer_orders(user_id):
                 COALESCE(o.payment_amount_paise / 100,
                 SUM(d.subtotal)) as total,
                 count(d.orderid) as item_count
-                from orders as o
+                from ORDERS as o
                 left join order_details as d on d.orderid
                 =o.orderid where o.userid = %s
                 group by o.orderid,o.status,o.created_at,
@@ -262,7 +262,7 @@ def get_order_invoice_items(order_id,user_id):
                 quantity,d.price as price,d.subtotal as subtotal
                 from order_details as d
                 join products as p on p.productid = d.productid
-                join orders as o on o.orderid = d.orderid
+                join ORDERS as o on o.orderid = d.orderid
                 where o.orderid = %s and o.userid = %s
                 and o.razorpay_payment_id is not null""",
                 (order_id,user_id),

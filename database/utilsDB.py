@@ -245,7 +245,7 @@ def get_customer_orders(user_id):
                 SUM(d.subtotal)) as total,
                 count(d.orderid) as item_count
                 from ORDERS as o
-                left join order_details as d on d.orderid
+                left join ORDER_DETAILS as d on d.orderid
                 =o.orderid where o.userid = %s
                 group by o.orderid,o.status,o.created_at,
                 o.razorpay_payment_id,o.payment_amount_paise
@@ -260,7 +260,7 @@ def get_order_invoice_items(order_id,user_id):
             cursor.execute(
                 """SELECT p.productname as name,d.quantity as 
                 quantity,d.price as price,d.subtotal as subtotal
-                from order_details as d
+                from ORDER_DETAILS as d
                 join products as p on p.productid = d.productid
                 join ORDERS as o on o.orderid = d.orderid
                 where o.orderid = %s and o.userid = %s
